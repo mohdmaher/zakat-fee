@@ -1,0 +1,113 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zakat Calculator and Fee Estimator</title><style>
+:root{--bg:#faf8f3;--card:#fff;--ink:#1d1b16;--line:#ddd6c6;--accent:#7a5f14}
+@media(prefers-color-scheme:dark){:root{--bg:#14130f;--card:#1e1c17;--ink:#eee9dc;--line:#3a362c;--accent:#d4af4a}}
+body{margin:0 auto;max-width:560px;padding:16px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+label{display:block;margin-top:10px}input,select,button{width:100%;box-sizing:border-box;padding:9px;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px}
+button{margin-top:14px;background:var(--accent);color:var(--bg);border:0;cursor:pointer}h1,h2{color:var(--accent);margin:0 0 8px}output{display:block;margin:12px 0;white-space:pre-line;font-weight:600}small{opacity:.75}
+</style></head><body>
+<h1>Zakat Calculator and Fee Estimator</h1>
+<label style="margin:0 0 16px">Currency
+<select id="cur"><option value="USD">USD - US Dollar</option><option value="EUR">EUR - Euro</option><option value="GBP">GBP - British Pound</option><option value="SAR" selected>SAR - Saudi Riyal</option><option value="AED">AED - UAE Dirham</option><option value="QAR">QAR - Qatari Riyal</option><option value="KWD">KWD - Kuwaiti Dinar</option><option value="BHD">BHD - Bahraini Dinar</option><option value="OMR">OMR - Omani Rial</option><option value="EGP">EGP - Egyptian Pound</option><option value="JOD">JOD - Jordanian Dinar</option><option value="LBP">LBP - Lebanese Lira</option><option value="IQD">IQD - Iraqi Dinar</option><option value="SYP">SYP - Syrian Pound</option><option value="YER">YER - Yemeni Rial</option><option value="IRR">IRR - Iranian Rial</option><option value="ILS">ILS - Israeli Shekel</option><option value="TRY">TRY - Turkish Lira</option><option value="MAD">MAD - Moroccan Dirham</option><option value="DZD">DZD - Algerian Dinar</option><option value="TND">TND - Tunisian Dinar</option><option value="LYD">LYD - Libyan Dinar</option><option value="SDG">SDG - Sudanese Pound</option><option value="MRU">MRU - Mauritanian Ouguiya</option></select>
+<small id="rateNote"></small></label>
+<section><h2>Zakat or khums</h2>
+<label>Calculate<select id="kind"><option value="zakat">Zakat (Sunni)</option><option value="khums">Khums (Ja'fari, after Sistani)</option></select></label>
+<label>Your bitcoin (BTC)<input id="btc" type="number" step="any" min="0"></label>
+<div id="zakatBox">
+<label>Other zakatable wealth (<span class="cur">USD</span>)<input id="other" type="number" step="any" value="0"></label>
+<label>Debts due now (<span class="cur">USD</span>, if your school deducts them)<input id="debts" type="number" step="any" value="0"></label>
+<label>Nisab<select id="metal"><option value="gold">Gold, 85 g</option><option value="silver">Silver, 595 g</option></select></label>
+<label>Check<select id="mode"><option value="day">Single day (lunar year already complete)</option><option value="year">Entire lunar year</option></select></label>
+</div>
+<div id="khumsBox" hidden>
+<label>How did you get this bitcoin?<select id="source">
+<option value="income">From income or gifts, khums not yet paid</option>
+<option value="paid_trade">With khums-paid money, to trade</option>
+<option value="paid_hold">With khums-paid money, to keep</option>
+<option value="inherited">Inherited, not for trading</option></select></label>
+<label>What you paid for it (<span class="cur">USD</span>, only for khums-paid money)<input id="cost" type="number" step="any" value="0"></label>
+<label><input id="sold" type="checkbox" style="width:auto"> I have sold it (enter the sale price in the BTC price box)</label>
+<label>Other unspent savings from this year's income (<span class="cur">USD</span>)<input id="savings" type="number" step="any" value="0"></label>
+<small>Calculate on your khums date, after the year's normal living expenses. There is no nisab.</small></div>
+<div id="yearBox" hidden>
+<label>Year rule<select id="rule"><option value="continuous">Above nisab every day (Maliki, Shafi'i, Hanbali)</option><option value="endpoints">Start and end of year (Hanafi)</option></select></label>
+<label>Price history (history.csv from history.py)<input id="file" type="file" accept=".csv"></label>
+<small>Assumes you held the same amount of bitcoin all year.</small></div>
+<div id="dayBox">
+<p><small id="status">Loading live prices...</small></p>
+<button id="refresh" type="button">Refresh live prices</button>
+<label>BTC price (<span class="cur">USD</span>)<input id="pbtc" type="number" step="any"></label>
+<label>Gold price (<span class="cur">USD</span> per troy ounce)<input id="pgold" type="number" step="any"></label>
+<label>Silver price (<span class="cur">USD</span> per troy ounce)<input id="psilver" type="number" step="any"></label></div>
+<button id="calc">Calculate</button><output id="zout"></output>
+<small>A learning tool that simplifies the rules. Have a qualified scholar, or your marja' for khums, confirm what applies to you.</small></section>
+<section><h2>Fee estimator</h2>
+<label>Coins being spent (inputs)<input id="nin" type="number" value="1" min="1"></label>
+<label>Recipients, including change (outputs)<input id="nout" type="number" value="2" min="1"></label>
+<button id="fee">Check fees</button><output id="fout"></output></section>
+<small><a href="https://www.exchangerate-api.com" style="color:inherit">Rates By Exchange Rate API</a></small>
+<script>
+// logic (same as zakat.py and fees.py)
+const OZ=31.1034768, GRAMS={gold:85,silver:595}, HAWL=354;
+const nisabUsd=(m,p)=>GRAMS[m]*p/OZ;
+function singleDay(btc,price,metal,mp,other,debts){const wealth=btc*price+other-debts,nisab=nisabUsd(metal,mp);return{wealth,nisab,due:wealth>=nisab}}
+function fullYear(rows,btc,metal,rule,other,debts){
+ if(rows.length<HAWL)throw new Error('Need '+HAWL+' daily rows, got '+rows.length);
+ const d=rows.slice(-HAWL).map(r=>({w:(r.btc?+r.btc:btc)*+r.btc_usd+other-debts,n:nisabUsd(metal,+r[metal])}));
+ const below=d.filter(x=>x.w<x.n).length,a=d[0],z=d[d.length-1];
+ const due=rule==='continuous'?below===0:a.w>=a.n&&z.w>=z.n&&d.every(x=>x.w>0);
+ return{wealth:z.w,nisab:z.n,due,below}}
+const feeSats=(rate,i,o)=>Math.round(rate*Math.round(10.5+68*i+31*o));
+const verdict=(now,med)=>now<=med*.8?'cheap':now>=med*1.5?'expensive':'normal';
+function khums(btc,price,source,cost,savings,sold){const value=btc*price,gain=Math.max(value-cost,0);
+ const taxable={income:value,paid_trade:gain,paid_hold:sold?gain:0,inherited:0}[source]+savings;return{taxable,due:taxable*.2}}
+// currency: prices stay in USD, typed amounts and results use the chosen currency
+let rates={USD:1};
+const code=()=>document.getElementById('cur').value;
+// screen
+const $=id=>document.getElementById(id), money=x=>code()+' '+(x*rates[code()]).toLocaleString('en-US',{maximumFractionDigits:2});
+const inUsd=id=>+$(id).value/rates[code()];
+const get=async u=>{const r=await fetch(u);if(!r.ok)throw new Error(r.status);return r.json()};
+async function loadPrices(){
+ $('status').textContent='Loading live prices...';
+ const src=[['pbtc','https://mempool.space/api/v1/prices',d=>d.USD],['pgold','https://api.gold-api.com/price/XAU',d=>d.price],['psilver','https://api.gold-api.com/price/XAG',d=>d.price]];
+ const res=await Promise.allSettled(src.map(async([id,u,pick])=>{const v=pick(await get(u));if(!v)throw new Error('no price');$(id).value=+(v*rates[code()]).toFixed(2)}));
+ const failed=res.filter(r=>r.status==='rejected').length;
+ $('status').textContent=failed?failed+' of 3 live prices did not load. Check those boxes or type them in.':'Live prices loaded at '+new Date().toLocaleTimeString()}
+const MONEY=['pbtc','pgold','psilver','other','debts','cost','savings'];
+let shown='USD';
+function setCurrency(){let c=code(),note='';
+ if(!rates[c]){note='Rate for '+c+' did not load, showing '+shown+'.';c=$('cur').value=shown}
+ if(c!==shown)MONEY.forEach(id=>{if($(id).value!=='')$(id).value=+(+$(id).value/rates[shown]*rates[c]).toFixed(2)});
+ shown=c;document.querySelectorAll('.cur').forEach(e=>e.textContent=c);
+ $('rateNote').textContent=note||(c==='USD'?'':'1 USD = '+rates[c]+' '+c);$('zout').textContent=$('fout').textContent=''}
+async function loadRates(){try{Object.assign(rates,(await get('https://open.er-api.com/v6/latest/USD')).rates)}catch(e){}
+ if(!rates[code()])$('cur').value='USD';setCurrency()}
+$('cur').onchange=setCurrency;
+loadRates().then(loadPrices);
+$('refresh').onclick=()=>loadRates().then(loadPrices);
+function show(){const k=$('kind').value==='khums',y=!k&&$('mode').value==='year';
+ $('zakatBox').hidden=k;$('khumsBox').hidden=!k;$('yearBox').hidden=!y;$('dayBox').hidden=y;$('zout').textContent=''}
+$('kind').onchange=$('mode').onchange=show;
+$('calc').onclick=async()=>{try{
+ if(!$('btc').value)throw new Error('Enter your bitcoin amount.');
+ if(!rates[code()])throw new Error('Exchange rate for '+code()+' did not load. Choose USD or reload the page.');
+ const btc=+$('btc').value,other=inUsd('other'),debts=inUsd('debts'),m=$('metal').value;let r;
+ if($('kind').value==='khums'){const p=inUsd('pbtc');if(!p)throw new Error('Enter the BTC price.');
+  const k=khums(btc,p,$('source').value,inUsd('cost'),inUsd('savings'),$('sold').checked);
+  $('zout').textContent='Amount khums applies to: '+money(k.taxable)+'\nKhums due: '+money(k.due);return}
+ if($('mode').value==='year'){const f=$('file').files[0];if(!f)throw new Error('Choose history.csv first.');
+  const [head,...lines]=(await f.text()).trim().split(/\r?\n/),k=head.split(',');
+  r=fullYear(lines.map(l=>Object.fromEntries(l.split(',').map((v,i)=>[k[i],v]))),btc,m,$('rule').value,other,debts)}
+ else{const p=inUsd('pbtc'),mp=inUsd('p'+m);if(!p||!mp)throw new Error('Enter the prices.');r=singleDay(btc,p,m,mp,other,debts)}
+ $('zout').textContent='Wealth: '+money(r.wealth)+'\nNisab: '+money(r.nisab)+'\n'+(r.due?'Zakat due: '+money(r.wealth*.025):'No Zakat due')+(r.below!==undefined?'\nDays below nisab: '+r.below:'')
+}catch(e){$('zout').textContent=e.message}};
+$('fee').onclick=async()=>{if(!rates[code()]){$('fout').textContent='Exchange rate did not load. Choose USD or reload the page.';return}$('fout').textContent='Checking...';try{
+ const api='https://mempool.space/api';
+ const [rec,pr,week]=await Promise.all([get(api+'/v1/fees/recommended'),get(api+'/v1/prices'),get(api+'/v1/mining/blocks/fee-rates/1w')]);
+ const s=week.map(b=>b.avgFee_50).sort((a,b)=>a-b),h=s.length>>1,med=s.length%2?s[h]:(s[h-1]+s[h])/2;
+ const i=+$('nin').value,o=+$('nout').value;
+ $('fout').textContent=[['Next block','fastestFee'],['About 30 min','halfHourFee'],['About 1 hour','hourFee'],['No rush','economyFee']].map(([l,k])=>{const x=feeSats(rec[k],i,o);return l+': '+rec[k]+' sat/vB, '+x.toLocaleString()+' sats ('+money(x/1e8*pr.USD)+')'}).join('\n')+'\nRight now is '+verdict(rec.halfHourFee,med)+' compared with the past week.'
+}catch(e){$('fout').textContent='Could not reach mempool.space. Check your connection and try again.'}};
+</script></body></html>
